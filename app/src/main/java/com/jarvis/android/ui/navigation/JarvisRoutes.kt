@@ -1,0 +1,25 @@
+package com.jarvis.android.ui.navigation
+
+object JarvisRoutes {
+    const val SPLASH = "splash"
+    const val ONBOARDING = "onboarding"
+    const val PERMISSION_SETUP = "permission_setup"
+    const val MAIN_HUD = "main_hud"
+    const val HUD_2D = "hud_2d"
+    const val HUD_3D = "hud_3d"
+    const val VOICE_ASSISTANT = "voice_assistant"
+    const val CHAT_HISTORY = "chat_history"
+    const val MEMORY_MANAGER = "memory_manager"
+    const val DEVICE_CONTROL = "device_control"
+    const val APP_MANAGER = "app_manager"
+    const val NOTIFICATION_CENTER = "notification_center"
+    const val CAMERA_VISION = "camera_vision"
+    const val FILE_ASSISTANT = "file_assistant"
+    const val AUTOMATION = "automation"
+    const val SYSTEM_MONITOR = "system_monitor"
+    const val WEB_SEARCH = "web_search"
+    const val AI_PROVIDER_SETTINGS = "ai_provider_settings"
+    const val PERSONALIZATION = "personalization"
+    const val SECURITY_SETTINGS = "security_settings"
+    const val ABOUT_JARVIS = "about_jarvis"
+}

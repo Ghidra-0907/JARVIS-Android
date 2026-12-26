@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="840" height="440" viewBox="0 0 840 440">
+  <defs>
+    <radialGradient id="coreGlow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.95"/>
+      <stop offset="30%" stop-color="#00E5FF" stop-opacity="0.85"/>
+      <stop offset="70%" stop-color="#0091EA" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#030811" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="840" height="440" rx="18" fill="#030811" stroke="#00E5FF" stroke-opacity="0.4" stroke-width="2"/>
+  <text x="32" y="42" fill="#00E5FF" font-family="monospace" font-size="20" font-weight="bold">00:35:12 • JARVIS ANDROID 0.1</text>
+  <text x="32" y="62" fill="#88B4C8" font-family="monospace" font-size="12">XIAOMI 15 GLOBAL • SNAPDRAGON 8 ELITE • PIN 94% (31.5°C) • WI-FI</text>
+  <rect x="615" y="20" width="95" height="28" rx="14" fill="#062838" stroke="#00E5FF"/>
+  <text x="633" y="39" fill="#00E5FF" font-family="monospace" font-size="12" font-weight="bold">CHỜ LỆNH</text>
+  <rect x="720" y="20" width="92" height="28" rx="8" fill="#2A0911" stroke="#FF3D57"/>
+  <text x="735" y="39" fill="#FF3D57" font-family="monospace" font-size="12" font-weight="bold">STOP ALL</text>
+
+  <!-- Central 3D Hologram Core -->
+  <circle cx="420" cy="215" r="145" fill="url(#coreGlow)"/>
+  <circle cx="420" cy="215" r="126" fill="none" stroke="#00E5FF" stroke-opacity="0.35" stroke-width="2" stroke-dasharray="14 8"/>
+  <ellipse cx="420" cy="215" rx="112" ry="44" transform="rotate(-24 420 215)" fill="none" stroke="#00E5FF" stroke-opacity="0.8" stroke-width="2.5"/>
+  <ellipse cx="420" cy="215" rx="105" ry="38" transform="rotate(38 420 215)" fill="none" stroke="#40C4FF" stroke-opacity="0.75" stroke-width="2.2"/>
+  <ellipse cx="420" cy="215" rx="88" ry="68" transform="rotate(75 420 215)" fill="none" stroke="#00E676" stroke-opacity="0.45" stroke-width="1.6"/>
+  <circle cx="420" cy="215" r="46" fill="#07263B" fill-opacity="0.5" stroke="#00E5FF" stroke-width="3"/>
+  <circle cx="420" cy="215" r="18" fill="#E6F9FF"/>
+
+  <!-- Surrounding Module Cards -->
+  <rect x="32" y="105" width="185" height="58" rx="8" fill="#08172A" stroke="#00E5FF" stroke-opacity="0.45"/>
+  <text x="48" y="130" fill="#E6F9FF" font-family="sans-serif" font-size="14" font-weight="bold">Điều khiển Giọng nói</text>
+  <text x="48" y="149" fill="#88B4C8" font-family="monospace" font-size="11">STT VI/EN • TTS • Hey JARVIS</text>
+
+  <rect x="32" y="180" width="185" height="58" rx="8" fill="#08172A" stroke="#00E5FF" stroke-opacity="0.45"/>
+  <text x="48" y="205" fill="#E6F9FF" font-family="sans-serif" font-size="14" font-weight="bold">Điều khiển Thiết bị</text>
+  <text x="48" y="224" fill="#88B4C8" font-family="monospace" font-size="11">Đèn pin • Âm lượng • Gọi/SMS</text>
+
+  <rect x="32" y="255" width="185" height="58" rx="8" fill="#08172A" stroke="#00E5FF" stroke-opacity="0.45"/>
+  <text x="48" y="280" fill="#E6F9FF" font-family="sans-serif" font-size="14" font-weight="bold">Thị giác Camera</text>
+  <text x="48" y="299" fill="#88B4C8" font-family="monospace" font-size="11">CameraX • ML Kit OCR &amp; QR</text>
+
+  <rect x="623" y="105" width="185" height="58" rx="8" fill="#08172A" stroke="#00E5FF" stroke-opacity="0.45"/>
+  <text x="639" y="130" fill="#E6F9FF" font-family="sans-serif" font-size="14" font-weight="bold">Tự động hóa</text>
+  <text x="639" y="149" fill="#88B4C8" font-family="monospace" font-size="11">Delta Force • Ngủ • Làm việc</text>
+
+  <rect x="623" y="180" width="185" height="58" rx="8" fill="#08172A" stroke="#00E5FF" stroke-opacity="0.45"/>
+  <text x="639" y="205" fill="#E6F9FF" font-family="sans-serif" font-size="14" font-weight="bold">Trợ lý Tệp &amp; PDF</text>
+  <text x="639" y="224" fill="#88B4C8" font-family="monospace" font-size="11">SAF • PdfRenderer • Ghi chú</text>
+
+  <rect x="623" y="255" width="185" height="58" rx="8" fill="#08172A" stroke="#00E5FF" stroke-opacity="0.45"/>
+  <text x="639" y="280" fill="#E6F9FF" font-family="sans-serif" font-size="14" font-weight="bold">Bộ nhớ &amp; Bảo mật</text>
+  <text x="639" y="299" fill="#88B4C8" font-family="monospace" font-size="11">Room • Keystore • 3 Tự chủ</text>
+
+  <!-- Bottom Command Bar -->
+  <rect x="32" y="370" width="705" height="44" rx="10" fill="#050F1D" stroke="#00E5FF" stroke-opacity="0.45"/>
+  <text x="52" y="397" fill="#88B4C8" font-family="sans-serif" font-size="14">JARVIS: Hệ thống sẵn sàng. Hãy nói "JARVIS, chuẩn bị cho tôi chơi Delta Force"...</text>
+  <circle cx="776" cy="392" r="24" fill="#00E5FF"/>
+  <text x="765" y="397" fill="#00131A" font-family="monospace" font-size="12" font-weight="bold">MIC</text>
+</svg>

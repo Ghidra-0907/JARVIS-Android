@@ -1,0 +1,9 @@
+<resources>
+    <string name="app_name">JARVIS</string>
+    <string name="notification_service_label">JARVIS Notification Center</string>
+    <string name="accessibility_service_label">JARVIS Optional Accessibility Control</string>
+    <string name="accessibility_service_description">Optional JARVIS accessibility helper. Executes global navigation actions (Back, Home, Notifications, Screenshot) strictly on explicit user command. Never collects passwords or sensitive screen data in the background.</string>
+    <string name="wake_service_channel_name">JARVIS Wake Word Listener</string>
+    <string name="wake_service_title">JARVIS is listening for \"Hey JARVIS\"</string>
+    <string name="wake_service_body">Tap to open HUD or stop background listening anytime.</string>
+</resources>

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <files-path name="jarvis_notes" path="notes/" />
+    <files-path name="jarvis_exports" path="exports/" />
+    <cache-path name="jarvis_shared" path="shared/" />
+</paths>

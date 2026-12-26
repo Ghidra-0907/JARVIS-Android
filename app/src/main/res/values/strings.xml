@@ -1,0 +1,9 @@
+<resources>
+    <string name="app_name">JARVIS</string>
+    <string name="notification_service_label">JARVIS Trung tâm Thông báo</string>
+    <string name="accessibility_service_label">JARVIS Trợ năng Điều khiển Tùy chọn</string>
+    <string name="accessibility_service_description">Dịch vụ trợ năng tùy chọn của JARVIS. Chỉ thực hiện thao tác điều hướng cơ bản (Quay lại, Màn hình chính, Mở bảng thông báo, Chụp màn hình) khi người dùng trực tiếp ra lệnh. Không đọc mật khẩu, không thu thập dữ liệu ngầm và không tự ý thao tác ngoài lệnh của người dùng.</string>
+    <string name="wake_service_channel_name">JARVIS Lắng nghe Câu đánh thức</string>
+    <string name="wake_service_title">JARVIS đang lắng nghe \"Hey JARVIS\"</string>
+    <string name="wake_service_body">Nhấn để mở HUD hoặc tắt chế độ lắng nghe nền bất cứ lúc nào.</string>
+</resources>
