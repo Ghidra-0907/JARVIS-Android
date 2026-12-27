@@ -17,9 +17,9 @@
 | Phase 7 | Advanced Features | COMPLETED | `CameraVisionAnalyzer` (CameraX + ML Kit OCR/QR/Labeling + Multimodal AI), `FileAssistantManager` (SAF + PdfRenderer), `MemoryRepository` (Room), `AutomationManager` (WorkManager), `WebAndWeatherService` |
 | Phase 8 | Security & Autonomy | COMPLETED | 3 cấp tự chủ (`SAFE`, `ASSISTED`, `TRUSTED`), bắt buộc xác nhận thao tác nhạy cảm, nút khẩn cấp `STOP ALL`, công tắc tắt từng mô-đun, Audit Log |
 | Phase 9 | Testing & Build Verification | COMPLETED | Toàn bộ JUnit Unit Tests (`:core`, `:feature`, `:app`) PASSED, build `dist/JARVIS-debug.apk` (143.89 MB, APK Signature Scheme v2), `gitleaks` 0 rò rỉ trong mã nguồn |
-| Phase 10 | GitHub CI/CD & Release | COMPLETED (LOCAL) / AWAITING_PUSH_CONFIRM | Đã hoàn thiện `.github/workflows/android-build.yml`, `README.md`, `CHANGELOG.md`, `ROADMAP.md` và commit Git sạch; sẵn sàng tạo repo GitHub & phát hành Release `v0.1.0` |
+| Phase 10 | GitHub CI/CD & Release | COMPLETED | Đã đẩy mã nguồn lên `https://github.com/Ghidra-0907/JARVIS-Android`, kích hoạt GitHub Actions và phát hành Release `v0.1.0` kèm `JARVIS-debug.apk` |
 
 ## Chi tiết hiện tại
-- **Đã hoàn thành:** Toàn bộ Phase 1 → Phase 9 và cấu hình CI/CD + tài liệu của Phase 10. Bản cài đặt thực tế đã xuất tại `dist/JARVIS-debug.apk` (`com.jarvis.android` v0.1.0-debug, `minSdk 29`, `targetSdk 35`, hỗ trợ `arm64-v8a` tối ưu Xiaomi 15 Global Snapdragon 8 Elite).
-- **Chưa hoàn thành / Chờ xác nhận:** Đẩy mã nguồn & tạo GitHub Repository / GitHub Release `v0.1.0` trên tài khoản `Ghidra-0907` (chờ người dùng xác nhận chế độ hiển thị Public/Private theo quy tắc an toàn GitHub).
+- **Đã hoàn thành:** Toàn bộ Phase 1 → Phase 10. Bản cài đặt `JARVIS-debug.apk` (143.89 MB, APK Signature Scheme v2) đã được kiểm thử build cục bộ và phát hành trên GitHub Releases `v0.1.0`.
+- **Chưa hoàn thành:** Cấu hình chữ ký số riêng cho bản `JARVIS-release.apk` (cần người dùng tự tạo keystore cá nhân và thêm 4 GitHub Secrets `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD` theo hướng dẫn trong `README.md`).
 - **Lỗi đang gặp:** Không có lỗi build hoặc lỗi kiểm thử.
