@@ -90,6 +90,8 @@ class JarvisMainViewModel @Inject constructor(
 
     val hudState: StateFlow<JarvisState> = taskEngine.hudState
     val currentPlan: StateFlow<TaskPlan?> = taskEngine.currentPlan
+    val pendingVoiceApproval = taskEngine.pendingVoiceApproval
+    val osPermissionRequests = taskEngine.osPermissionRequests
     val lastAssistantReply: StateFlow<String> = taskEngine.lastAssistantReply
 
     val isListening: StateFlow<Boolean> = voiceEngine.isListening
@@ -98,6 +100,7 @@ class JarvisMainViewModel @Inject constructor(
     val partialTranscript: StateFlow<String> = voiceEngine.partialTranscript
     val voiceError: StateFlow<String?> = voiceEngine.lastError
     val availableVoices: StateFlow<List<VoiceOption>> = voiceEngine.availableVoices
+    val verifiedVoiceStatus = voiceEngine.verifiedVoiceStatus
     val wakeServiceRunning: StateFlow<Boolean> = JarvisWakeWordService.isRunning
 
     val telemetry: StateFlow<SystemTelemetrySnapshot> = systemMonitor.telemetry
@@ -223,16 +226,10 @@ class JarvisMainViewModel @Inject constructor(
             }
         }
 
-        // Auto-submit final voice transcripts (unless user edits manually in Voice screen)
+        // Route all recognized speech (with confidence scores) through Unified Voice Command Router
         viewModelScope.launch {
-            voiceEngine.finalTranscripts.collect { spokenText ->
-                val wakePhrase = config.value.wakePhrase
-                if (spokenText.isNotBlank()) {
-                    taskEngine.submitUserCommand(spokenText, speakReply = true)
-                } else if (config.value.wakeWordEnabled && !config.value.wakeWordBackgroundService) {
-                    // In-app wake cycle ready
-                    if (wakePhrase.isNotBlank()) Unit
-                }
+            voiceEngine.recognitionEvents.collect { processed ->
+                taskEngine.handleRecognizedSpeech(processed)
             }
         }
 
@@ -241,13 +238,29 @@ class JarvisMainViewModel @Inject constructor(
             JarvisWakeWordService.wakeEvents.collect { transcript ->
                 val stripped = transcript.replace(Regex("(?i)hey jarvis|jarvis"), "").trim()
                 if (stripped.length > 2) {
-                    taskEngine.submitUserCommand(stripped, speakReply = true)
+                    taskEngine.submitUserCommand(stripped, speakReply = true, fromVoiceInput = true)
                 } else {
-                    voiceEngine.speak("Tôi đang nghe.", config.value)
-                    delay(900L)
-                    voiceEngine.startListening(config.value.languageCode)
+                    val cfg = config.value
+                    val prompt = if (cfg.languageCode == "en") "At your service." else "Tôi đang nghe."
+                    voiceEngine.speak(prompt, cfg) {
+                        voiceEngine.startListening(cfg.autoDetectLanguage, cfg.languageCode)
+                    }
                 }
             }
+        }
+    }
+
+    fun consumeApprovedCameraSession(): Boolean = toolRegistry.consumeApprovedCameraSession()
+
+    fun onOsPermissionResult(permission: String, granted: Boolean) {
+        refreshPermissions()
+        taskEngine.onOsPermissionResult(permission, granted)
+    }
+
+    fun onHostLifecycleStop() {
+        // Xiaomi 15 battery & privacy protection: release foreground SpeechRecognizer binder when backgrounded
+        if (!config.value.wakeWordBackgroundService) {
+            voiceEngine.releaseMicrophoneResources()
         }
     }
 
@@ -281,7 +294,8 @@ class JarvisMainViewModel @Inject constructor(
         if (isListening.value) {
             voiceEngine.stopListening()
         } else {
-            voiceEngine.startListening(config.value.languageCode)
+            val cfg = config.value
+            voiceEngine.startListening(cfg.autoDetectLanguage, cfg.languageCode)
         }
     }
 

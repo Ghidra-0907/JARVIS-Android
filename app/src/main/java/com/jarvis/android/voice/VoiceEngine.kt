@@ -2,17 +2,18 @@ package com.jarvis.android.voice
 
 import android.content.Context
 import android.content.Intent
-import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
-import android.speech.tts.TextToSpeech
-import android.speech.tts.UtteranceProgressListener
 import androidx.core.content.ContextCompat
+import com.jarvis.android.core.model.JarvisLanguage
 import com.jarvis.android.core.model.PersonalizationConfig
+import com.jarvis.android.feature.voice.BilingualLanguageManager
+import com.jarvis.android.feature.voice.ProcessedTranscript
+import com.jarvis.android.feature.voice.SttPostProcessor
 import com.jarvis.android.security.PermissionHelper
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
@@ -27,10 +28,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import java.util.Locale
-import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.math.abs
 import kotlin.math.sin
 
 data class VoiceOption(
@@ -40,29 +40,31 @@ data class VoiceOption(
 )
 
 /**
- * Full-duplex Voice Assistant Engine handling:
- * - Bilingual Speech-to-Text (vi-VN & en-US) with live partial transcripts & RMS amplitude.
- * - Calm male-styled Text-to-Speech synchronized with HUD energy core animation.
- * - In-app and Android 14/15 Foreground Service Wake Word ("Hey JARVIS") control.
+ * Upgraded v0.2.0 Bilingual Voice Engine:
+ * - Unlocked Multilingual Speech-to-Text supporting Vietnamese, English, and mixed code-switching.
+ * - Multi-hypothesis ranking & confidence verification via [SttPostProcessor].
+ * - Delegates speech synthesis to [MultiVoiceTtsManager] (Vietnamese + mature male British English).
+ * - Proper Xiaomi 15 microphone lifecycle management (instant teardown when paused or stopped).
  */
 @Singleton
 class VoiceEngine @Inject constructor(
     @ApplicationContext private val context: Context,
-    private val permissionHelper: PermissionHelper
+    private val permissionHelper: PermissionHelper,
+    private val multiVoiceTts: MultiVoiceTtsManager,
+    private val languageManager: BilingualLanguageManager,
+    private val sttPostProcessor: SttPostProcessor
 ) {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-
     private var speechRecognizer: SpeechRecognizer? = null
-    private var tts: TextToSpeech? = null
-    private var ttsReady = false
     private var ttsEnvelopeJob: Job? = null
 
     private val _isListening = MutableStateFlow(false)
     val isListening: StateFlow<Boolean> = _isListening.asStateFlow()
 
-    private val _isSpeaking = MutableStateFlow(false)
-    val isSpeaking: StateFlow<Boolean> = _isSpeaking.asStateFlow()
+    val isSpeaking: StateFlow<Boolean> = multiVoiceTts.isSpeaking
+    val availableVoices: StateFlow<List<VoiceOption>> = multiVoiceTts.availableVoices
+    val verifiedVoiceStatus: StateFlow<VerifiedVoiceStatus> = multiVoiceTts.verifiedStatus
 
     private val _voiceAmplitude = MutableStateFlow(0f)
     val voiceAmplitude: StateFlow<Float> = _voiceAmplitude.asStateFlow()
@@ -73,96 +75,50 @@ class VoiceEngine @Inject constructor(
     private val _lastError = MutableStateFlow<String?>(null)
     val lastError: StateFlow<String?> = _lastError.asStateFlow()
 
-    private val _availableVoices = MutableStateFlow<List<VoiceOption>>(emptyList())
-    val availableVoices: StateFlow<List<VoiceOption>> = _availableVoices.asStateFlow()
+    private val _recognitionEvents = MutableSharedFlow<ProcessedTranscript>(extraBufferCapacity = 4)
+    val recognitionEvents: SharedFlow<ProcessedTranscript> = _recognitionEvents.asSharedFlow()
 
     private val _finalTranscripts = MutableSharedFlow<String>(extraBufferCapacity = 4)
     val finalTranscripts: SharedFlow<String> = _finalTranscripts.asSharedFlow()
 
     init {
-        initializeTts()
-    }
-
-    private fun initializeTts() {
-        tts = TextToSpeech(context) { status ->
-            if (status == TextToSpeech.SUCCESS) {
-                ttsReady = true
-                refreshAvailableVoices()
-                configureDefaultVoice("vi")
-                tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-                    override fun onStart(utteranceId: String?) {
-                        _isSpeaking.value = true
-                        startTtsAmplitudeAnimation()
-                    }
-
-                    override fun onDone(utteranceId: String?) {
-                        stopTtsAmplitudeAnimation()
-                    }
-
-                    @Deprecated("Deprecated in Java")
-                    override fun onError(utteranceId: String?) {
-                        stopTtsAmplitudeAnimation()
-                    }
-
-                    override fun onError(utteranceId: String?, errorCode: Int) {
-                        stopTtsAmplitudeAnimation()
-                    }
-                })
+        scope.launch {
+            multiVoiceTts.isSpeaking.collect { speaking ->
+                if (speaking) startTtsAmplitudeAnimation() else stopTtsAmplitudeAnimation()
             }
         }
     }
 
-    private fun refreshAvailableVoices() {
-        val engineVoices = runCatching { tts?.voices.orEmpty() }.getOrDefault(emptySet())
-        val filtered = engineVoices
-            .filter { v ->
-                val lang = v.locale?.language.orEmpty()
-                lang == "vi" || lang == "en"
-            }
-            .map { v ->
-                VoiceOption(
-                    name = v.name,
-                    localeTag = v.locale.toLanguageTag(),
-                    isOfflineCapable = !v.isNetworkConnectionRequired
-                )
-            }
-            .sortedWith(compareBy({ !it.localeTag.startsWith("vi") }, { !it.isOfflineCapable }, { it.name }))
-        _availableVoices.value = filtered
-    }
-
-    private fun configureDefaultVoice(languageCode: String, preferredVoiceName: String = "") {
-        val engine = tts ?: return
-        val targetLocale = if (languageCode == "en") Locale.US else Locale("vi", "VN")
-        engine.language = targetLocale
-
-        val voices = runCatching { engine.voices.orEmpty() }.getOrDefault(emptySet())
-        val chosen = when {
-            preferredVoiceName.isNotBlank() -> voices.firstOrNull { it.name == preferredVoiceName }
-            else -> {
-                // Prefer male-sounding voice profile if available for target language
-                voices.firstOrNull {
-                    it.locale.language == targetLocale.language &&
-                        (it.name.contains("male", ignoreCase = true) ||
-                            it.name.contains("-vid", ignoreCase = true) ||
-                            it.name.contains("-vnm", ignoreCase = true) ||
-                            it.name.contains("iom", ignoreCase = true))
-                } ?: voices.firstOrNull { it.locale.language == targetLocale.language && !it.isNetworkConnectionRequired }
-            }
-        }
-        if (chosen != null) {
-            runCatching { engine.voice = chosen }
-        }
-    }
-
-    fun startListening(languageCode: String = "vi") {
+    /**
+     * Starts unlocked bilingual Speech-to-Text recognition.
+     * Supports Vietnamese, English, and mixed-language code-switching without locking to one locale.
+     */
+    fun startListening(
+        autoDetect: Boolean = true,
+        preferredLanguageCode: String = "vi",
+        onNoSpeechOrError: (() -> Unit)? = null
+    ) {
+        val activeLang = languageManager.currentLanguage()
         if (!permissionHelper.hasMicPermission()) {
-            _lastError.value = "Chưa được cấp quyền Microphone. Vui lòng cấp quyền để nói chuyện với JARVIS."
+            _lastError.value = if (activeLang == JarvisLanguage.EN) {
+                "Microphone permission is required to speak with JARVIS."
+            } else {
+                "Chưa được cấp quyền Microphone. Vui lòng cấp quyền để giao tiếp với JARVIS."
+            }
+            onNoSpeechOrError?.invoke()
             return
         }
         if (!SpeechRecognizer.isRecognitionAvailable(context)) {
-            _lastError.value = "Thiết bị hiện không có dịch vụ nhận diện giọng nói. Bạn vẫn có thể nhập lệnh văn bản."
+            _lastError.value = if (activeLang == JarvisLanguage.EN) {
+                "Speech recognition service is unavailable on this device."
+            } else {
+                "Thiết bị hiện không có dịch vụ nhận diện giọng nói."
+            }
+            onNoSpeechOrError?.invoke()
             return
         }
+
+        // Barge-in: speaking interrupts any ongoing JARVIS TTS immediately
         interruptSpeaking()
         _lastError.value = null
         _partialTranscript.value = ""
@@ -196,47 +152,78 @@ class VoiceEngine @Inject constructor(
                     override fun onError(error: Int) {
                         _isListening.value = false
                         _voiceAmplitude.value = 0f
-                        _lastError.value = mapSpeechError(error)
+                        if (error != SpeechRecognizer.ERROR_CLIENT) {
+                            _lastError.value = mapSpeechError(error, languageManager.currentLanguage())
+                        }
+                        onNoSpeechOrError?.invoke()
                     }
 
                     override fun onResults(results: Bundle?) {
                         _isListening.value = false
                         _voiceAmplitude.value = 0f
-                        val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                        val best = matches?.firstOrNull()?.trim().orEmpty()
-                        if (best.isNotBlank()) {
-                            _partialTranscript.value = best
-                            _finalTranscripts.tryEmit(best)
+                        val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION).orEmpty()
+                        val scores = results?.getFloatArray(SpeechRecognizer.CONFIDENCE_SCORES)
+                        val processed = sttPostProcessor.process(matches, scores)
+                        if (processed.canonicalText.isNotBlank()) {
+                            _partialTranscript.value = processed.canonicalText
+                            _recognitionEvents.tryEmit(processed)
+                            _finalTranscripts.tryEmit(processed.canonicalText)
+                        } else {
+                            onNoSpeechOrError?.invoke()
                         }
                     }
 
                     override fun onPartialResults(partialResults: Bundle?) {
-                        val partial = partialResults
+                        val rawPartial = partialResults
                             ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                             ?.firstOrNull()
                             ?.trim()
                             .orEmpty()
-                        if (partial.isNotBlank()) {
-                            _partialTranscript.value = partial
+                        if (rawPartial.isNotBlank()) {
+                            val cleanPartial = sttPostProcessor.canonicalizeTerms(rawPartial)
+                            _partialTranscript.value = cleanPartial
+                            // Update live language hint as partial speech streams in
+                            languageManager.detectAndResolve(cleanPartial)
                         }
                     }
 
                     override fun onEvent(eventType: Int, params: Bundle?) {}
                 })
 
-                val localeTag = if (languageCode == "en") "en-US" else "vi-VN"
-                val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                    putExtra(RecognizerIntent.EXTRA_LANGUAGE, localeTag)
-                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, localeTag)
-                    putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-                    putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
-                }
+                val intent = buildBilingualRecognizerIntent(autoDetect, preferredLanguageCode)
                 recognizer.startListening(intent)
                 _isListening.value = true
             } catch (e: Exception) {
                 _isListening.value = false
-                _lastError.value = "Không thể khởi động nhận diện giọng nói: ${e.localizedMessage ?: "Lỗi hệ thống"}"
+                _lastError.value = e.localizedMessage ?: "Speech recognition startup error"
+                onNoSpeechOrError?.invoke()
+            }
+        }
+    }
+
+    private fun buildBilingualRecognizerIntent(autoDetect: Boolean, preferredCode: String): Intent {
+        val allowedLocales = arrayListOf("vi-VN", "en-GB", "en-US")
+        return Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
+            // Generous silence windows for natural pauses, long sentences, and code-switching
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1500L)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1100L)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 800L)
+
+            if (autoDetect) {
+                // Google Speech Services / Android 13+ automatic bilingual detection extras
+                putExtra("android.speech.extra.ENABLE_LANGUAGE_DETECTION", true)
+                putStringArrayListExtra("android.speech.extra.LANGUAGE_DETECTION_ALLOWED_LANGUAGES", allowedLocales)
+                putStringArrayListExtra("android.speech.extra.EXTRA_ADDITIONAL_LANGUAGES", allowedLocales)
+                // Do NOT lock EXTRA_LANGUAGE to a single fixed locale; provide soft preference only
+                val hintTag = if (languageManager.currentLanguage() == JarvisLanguage.EN) "en-US" else "vi-VN"
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, hintTag)
+            } else {
+                val fixedTag = if (preferredCode == "en") "en-GB" else "vi-VN"
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, fixedTag)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, fixedTag)
             }
         }
     }
@@ -249,31 +236,35 @@ class VoiceEngine @Inject constructor(
         }
     }
 
-    fun speak(text: String, config: PersonalizationConfig) {
-        if (!ttsReady || text.isBlank() || config.ttsVolume <= 0.01f) return
-        val engine = tts ?: return
-        configureDefaultVoice(config.languageCode, config.preferredVoiceName)
-        engine.setSpeechRate(config.ttsSpeechRate.coerceIn(0.5f, 2.0f))
-        engine.setPitch(config.ttsPitch.coerceIn(0.5f, 1.5f))
-
-        val params = Bundle().apply {
-            putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, config.ttsVolume.coerceIn(0f, 1f))
+    fun releaseMicrophoneResources() {
+        mainHandler.post {
+            runCatching { speechRecognizer?.cancel() }
+            runCatching { speechRecognizer?.destroy() }
+            speechRecognizer = null
+            _isListening.value = false
+            _voiceAmplitude.value = 0f
         }
-        val cleanSpeech = text
-            .replace("```", " ")
-            .replace("*", "")
-            .replace("#", "")
-            .take(900)
-        engine.speak(cleanSpeech, TextToSpeech.QUEUE_FLUSH, params, "jarvis_${UUID.randomUUID()}")
+    }
+
+    fun speak(
+        text: String,
+        config: PersonalizationConfig,
+        language: JarvisLanguage? = null,
+        onCompleted: (() -> Unit)? = null
+    ) {
+        val resolvedLang = language
+            ?: if (config.autoDetectLanguage) languageManager.detectAndResolve(text).responseLanguage
+            else if (config.languageCode == "en") JarvisLanguage.EN else JarvisLanguage.VI
+        multiVoiceTts.speak(text, resolvedLang, config, onCompleted)
     }
 
     fun interruptSpeaking() {
-        runCatching { tts?.stop() }
+        multiVoiceTts.stop()
         stopTtsAmplitudeAnimation()
     }
 
     fun stopAllVoiceActivity() {
-        stopListening()
+        releaseMicrophoneResources()
         interruptSpeaking()
     }
 
@@ -295,30 +286,40 @@ class VoiceEngine @Inject constructor(
         ttsEnvelopeJob?.cancel()
         ttsEnvelopeJob = scope.launch {
             var tick = 0f
-            while (_isSpeaking.value) {
-                val wave = 0.35f + 0.52f * kotlin.math.abs(sin(tick)) * (0.6f + 0.4f * kotlin.math.abs(sin(tick * 2.3f)))
+            while (isSpeaking.value) {
+                val wave = 0.35f + 0.52f * abs(sin(tick)) * (0.6f + 0.4f * abs(sin(tick * 2.4f)))
                 _voiceAmplitude.value = wave.coerceIn(0.1f, 1.0f)
-                tick += 0.42f
-                delay(45L)
+                tick += 0.48f
+                delay(40L)
             }
         }
     }
 
     private fun stopTtsAmplitudeAnimation() {
-        _isSpeaking.value = false
         ttsEnvelopeJob?.cancel()
-        _voiceAmplitude.value = 0f
+        if (!_isListening.value) {
+            _voiceAmplitude.value = 0f
+        }
     }
 
-    private fun mapSpeechError(errorCode: Int): String = when (errorCode) {
-        SpeechRecognizer.ERROR_AUDIO -> "Lỗi thu âm từ microphone."
-        SpeechRecognizer.ERROR_CLIENT -> "Đã hủy phiên thu âm."
-        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Thiếu quyền RECORD_AUDIO."
-        SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT ->
-            "Mạng không ổn định khi nhận diện giọng nói. Hãy bật gói giọng nói ngoại tuyến hoặc nhập văn bản."
-        SpeechRecognizer.ERROR_NO_MATCH -> "Không nhận diện được câu nói rõ ràng. Vui lòng thử lại."
-        SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "Bộ nhận diện đang bận, vui lòng đợi giây lát."
-        SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "Không phát hiện thấy giọng nói."
-        else -> "Lỗi nhận diện giọng nói (mã $errorCode)."
+    private fun mapSpeechError(errorCode: Int, lang: JarvisLanguage): String {
+        val en = lang == JarvisLanguage.EN
+        return when (errorCode) {
+            SpeechRecognizer.ERROR_AUDIO ->
+                if (en) "Microphone audio capture error." else "Lỗi thu âm từ microphone."
+            SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS ->
+                if (en) "Microphone permission is missing." else "Thiếu quyền Microphone (RECORD_AUDIO)."
+            SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT ->
+                if (en) "Network unavailable for speech recognition. Install offline speech packs or check connection."
+                else "Mạng không ổn định khi nhận diện giọng nói. Hãy cài gói giọng nói ngoại tuyến hoặc kiểm tra mạng."
+            SpeechRecognizer.ERROR_NO_MATCH ->
+                if (en) "I didn't catch that clearly. Please repeat." else "Tôi chưa nghe rõ câu nói. Vui lòng nhắc lại."
+            SpeechRecognizer.ERROR_RECOGNIZER_BUSY ->
+                if (en) "Speech recognizer is busy, one moment please." else "Bộ nhận diện đang bận, vui lòng đợi giây lát."
+            SpeechRecognizer.ERROR_SPEECH_TIMEOUT ->
+                if (en) "No speech detected." else "Không phát hiện thấy giọng nói."
+            else ->
+                if (en) "Speech recognition error ($errorCode)." else "Lỗi nhận diện giọng nói (mã $errorCode)."
+        }
     }
 }

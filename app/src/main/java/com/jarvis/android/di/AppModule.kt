@@ -3,6 +3,8 @@ package com.jarvis.android.di
 import android.content.Context
 import androidx.room.Room
 import com.jarvis.android.feature.intent.IntentAnalyzer
+import com.jarvis.android.feature.voice.BilingualLanguageManager
+import com.jarvis.android.feature.voice.SttPostProcessor
 import com.jarvis.android.memory.db.JarvisDao
 import com.jarvis.android.memory.db.JarvisDatabase
 import dagger.Module
@@ -54,4 +56,12 @@ object AppModule {
     @Provides
     @Singleton
     fun provideIntentAnalyzer(): IntentAnalyzer = IntentAnalyzer()
+
+    @Provides
+    @Singleton
+    fun provideBilingualLanguageManager(): BilingualLanguageManager = BilingualLanguageManager()
+
+    @Provides
+    @Singleton
+    fun provideSttPostProcessor(): SttPostProcessor = SttPostProcessor()
 }

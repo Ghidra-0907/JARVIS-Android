@@ -12,8 +12,15 @@ enum class JarvisState(val labelVi: String, val labelEn: String) {
     THINKING("ĐANG PHÂN TÍCH", "THINKING"),
     EXECUTING("ĐANG THỰC HIỆN", "EXECUTING"),
     SPEAKING("ĐANG TRẢ LỜI", "SPEAKING"),
+    CONFIRMATION("CHỜ XÁC NHẬN", "AWAITING APPROVAL"),
     ERROR("CÓ LỖI", "ERROR"),
     OFFLINE("NGOẠI TUYẾN", "OFFLINE")
+}
+
+@Serializable
+enum class JarvisLanguage(val code: String, val localeTag: String, val displayName: String) {
+    VI("vi", "vi-VN", "Tiếng Việt"),
+    EN("en", "en-GB", "English (UK)")
 }
 
 /**

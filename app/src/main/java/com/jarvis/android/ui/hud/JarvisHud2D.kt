@@ -40,11 +40,12 @@ fun JarvisHud2D(
     val palette = LocalJarvisPalette.current
     val stateColor = state.accentColor(palette.primary)
     val speedFactor = when (state) {
-        JarvisState.IDLE -> 1.0f
+        JarvisState.IDLE -> 0.75f
         JarvisState.LISTENING -> 1.8f
-        JarvisState.THINKING -> 2.8f
-        JarvisState.EXECUTING -> 2.4f
+        JarvisState.THINKING -> 2.6f
+        JarvisState.EXECUTING -> 2.2f
         JarvisState.SPEAKING -> 1.9f
+        JarvisState.CONFIRMATION -> 1.25f
         JarvisState.ERROR -> 0.7f
         JarvisState.OFFLINE -> 0.4f
     }
@@ -201,8 +202,16 @@ fun JarvisHud2D(
             )
         }
 
-        // 8. Central Arc Reactor Energy Nucleus
+        // 8. Central Arc Reactor Energy Nucleus (+ distinct confirmation halo ring)
         val coreR = maxR * 0.26f * pulse * (1f + ampBoost * 0.45f)
+        if (state == JarvisState.CONFIRMATION) {
+            drawCircle(
+                color = Color(0xFFFFD54F).copy(alpha = 0.55f),
+                radius = coreR * 1.32f,
+                center = center,
+                style = Stroke(width = 2.5f)
+            )
+        }
         drawCircle(
             brush = Brush.radialGradient(
                 colors = listOf(

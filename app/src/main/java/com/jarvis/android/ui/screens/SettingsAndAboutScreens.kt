@@ -234,6 +234,7 @@ fun PersonalizationScreen(
     val palette = LocalJarvisPalette.current
     val config by viewModel.config.collectAsState()
     val voices by viewModel.availableVoices.collectAsState()
+    val verifiedVoice by viewModel.verifiedVoiceStatus.collectAsState()
 
     var nameInput by remember(config.assistantName) { mutableStateOf(config.assistantName) }
     var greetingInput by remember(config.greetingMessage) { mutableStateOf(config.greetingMessage) }
@@ -258,14 +259,47 @@ fun PersonalizationScreen(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Quick Navigation to sibling Settings screens
+            // Quick Navigation to secondary Settings & Tools (kept off Main Screen to preserve pure minimalist core)
             item {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    JarvisActionButton("Cấu hình AI Provider", onClick = { onNavigate(JarvisRoutes.AI_PROVIDER_SETTINGS) })
-                    JarvisActionButton("Bảo mật & Tự chủ", outlined = true, onClick = { onNavigate(JarvisRoutes.SECURITY_SETTINGS) })
-                    JarvisActionButton("Quản lý Quyền", outlined = true, onClick = { onNavigate(JarvisRoutes.PERMISSION_SETUP) })
-                    JarvisActionButton("Quản lý Bộ nhớ", outlined = true, onClick = { onNavigate(JarvisRoutes.MEMORY_MANAGER) })
-                    JarvisActionButton("Giới thiệu & Kiểm thử", outlined = true, onClick = { onNavigate(JarvisRoutes.ABOUT_JARVIS) })
+                    JarvisActionButton("AI Provider", onClick = { onNavigate(JarvisRoutes.AI_PROVIDER_SETTINGS) })
+                    JarvisActionButton("Security & Autonomy", outlined = true, onClick = { onNavigate(JarvisRoutes.SECURITY_SETTINGS) })
+                    JarvisActionButton("Permissions", outlined = true, onClick = { onNavigate(JarvisRoutes.PERMISSION_SETUP) })
+                    JarvisActionButton("Voice Console", outlined = true, onClick = { onNavigate(JarvisRoutes.VOICE_ASSISTANT) })
+                    JarvisActionButton("Chat History", outlined = true, onClick = { onNavigate(JarvisRoutes.CHAT_HISTORY) })
+                    JarvisActionButton("Memory", outlined = true, onClick = { onNavigate(JarvisRoutes.MEMORY_MANAGER) })
+                    JarvisActionButton("Device Control", outlined = true, onClick = { onNavigate(JarvisRoutes.DEVICE_CONTROL) })
+                    JarvisActionButton("Apps", outlined = true, onClick = { onNavigate(JarvisRoutes.APP_MANAGER) })
+                    JarvisActionButton("Camera Vision", outlined = true, onClick = { onNavigate(JarvisRoutes.CAMERA_VISION) })
+                    JarvisActionButton("Files & PDF", outlined = true, onClick = { onNavigate(JarvisRoutes.FILE_ASSISTANT) })
+                    JarvisActionButton("Automation", outlined = true, onClick = { onNavigate(JarvisRoutes.AUTOMATION) })
+                    JarvisActionButton("System Monitor", outlined = true, onClick = { onNavigate(JarvisRoutes.SYSTEM_MONITOR) })
+                    JarvisActionButton("Notifications", outlined = true, onClick = { onNavigate(JarvisRoutes.NOTIFICATION_CENTER) })
+                    JarvisActionButton("Web & Weather", outlined = true, onClick = { onNavigate(JarvisRoutes.WEB_SEARCH) })
+                    JarvisActionButton("About v0.2.0", outlined = true, onClick = { onNavigate(JarvisRoutes.ABOUT_JARVIS) })
+                }
+            }
+
+            // Bilingual Intelligence & Continuous Voice Mode
+            item {
+                HologramCard(modifier = Modifier.fillMaxWidth()) {
+                    Text("BILINGUAL VOICE INTELLIGENCE (VI + EN)", style = MaterialTheme.typography.labelSmall, color = palette.primary)
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("Tự động nhận diện ngôn ngữ Việt / Anh (Auto-Detect)", color = palette.textPrimary, modifier = Modifier.weight(1f))
+                        Switch(checked = config.autoDetectLanguage, onCheckedChange = { v -> viewModel.updatePersonalization { it.copy(autoDetectLanguage = v) } })
+                    }
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("Hội thoại liên tục (Continuous Conversation)", color = palette.textPrimary, modifier = Modifier.weight(1f))
+                        Switch(checked = config.continuousConversation, onCheckedChange = { v -> viewModel.updatePersonalization { it.copy(continuousConversation = v) } })
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "• Giọng Việt đang dùng: ${verifiedVoice.selectedVietnameseVoice}\n" +
+                            "• Giọng Anh đang dùng: ${verifiedVoice.selectedEnglishVoice} (${if (verifiedVoice.hasVerifiedBritishVoice) "Verified en-GB British" else "Device Fallback"})",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = palette.textSecondary
+                    )
                 }
             }
 
@@ -563,8 +597,8 @@ fun AboutJarvisScreen(
             .navigationBarsPadding()
     ) {
         JarvisTopBar(
-            title = "Giới thiệu JARVIS 0.1",
-            subtitle = "Kiến trúc • Tối ưu Xiaomi 15 HyperOS • Bảng Trạng thái Kiểm thử",
+            title = "About JARVIS 0.2.0",
+            subtitle = "Voice-First Bilingual Architecture • Xiaomi 15 • Audit Matrix",
             onBack = onBack
         )
 
@@ -575,7 +609,7 @@ fun AboutJarvisScreen(
         ) {
             item {
                 HologramCard(modifier = Modifier.fillMaxWidth()) {
-                    Text("JARVIS ANDROID 0.1 (v0.1.0)", style = MaterialTheme.typography.headlineMedium, color = palette.primary)
+                    Text("JARVIS ANDROID 0.2.0 (v0.2.0)", style = MaterialTheme.typography.headlineMedium, color = palette.primary)
                     Spacer(modifier = Modifier.height(6.dp))
                     Text("Package: com.jarvis.android • Min SDK 29 (Android 10) • Target SDK 35 (Android 15)", style = MaterialTheme.typography.labelSmall, color = palette.secondary)
                     Spacer(modifier = Modifier.height(8.dp))

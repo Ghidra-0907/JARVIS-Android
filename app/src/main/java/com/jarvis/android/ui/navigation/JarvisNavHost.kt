@@ -34,10 +34,15 @@ fun JarvisNavHost(viewModel: JarvisMainViewModel) {
 
     LaunchedEffect(viewModel) {
         viewModel.navigationEvents.collect { targetRoute ->
-            if (targetRoute.startsWith("camera_vision")) {
-                navController.navigate(JarvisRoutes.CAMERA_VISION) {
-                    launchSingleTop = true
-                }
+            when {
+                targetRoute.startsWith("camera_vision") ->
+                    navController.navigate(JarvisRoutes.CAMERA_VISION) { launchSingleTop = true }
+                targetRoute == JarvisRoutes.AI_PROVIDER_SETTINGS ->
+                    navController.navigate(JarvisRoutes.AI_PROVIDER_SETTINGS) { launchSingleTop = true }
+                targetRoute == JarvisRoutes.PERSONALIZATION ->
+                    navController.navigate(JarvisRoutes.PERSONALIZATION) { launchSingleTop = true }
+                targetRoute == JarvisRoutes.SECURITY_SETTINGS ->
+                    navController.navigate(JarvisRoutes.SECURITY_SETTINGS) { launchSingleTop = true }
             }
         }
     }

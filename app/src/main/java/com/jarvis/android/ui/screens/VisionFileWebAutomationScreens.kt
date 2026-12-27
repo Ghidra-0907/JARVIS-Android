@@ -84,13 +84,17 @@ fun CameraVisionScreen(
 
     val permissions by viewModel.permissions.collectAsState()
     val hasCamPerm = permissions.firstOrNull { it.id == "camera" }?.granted == true
+    val config by viewModel.config.collectAsState()
 
     val visionBitmap by viewModel.visionBitmap.collectAsState()
     val localResult by viewModel.localVisionResult.collectAsState()
     val aiAnswer by viewModel.aiVisionAnswer.collectAsState()
     val busy by viewModel.visionBusy.collectAsState()
 
-    var cameraActive by remember { mutableStateOf(false) }
+    // PART 8.2: Camera never activates without explicit user approval (via voice approval token or explicit confirm dialog)
+    var cameraActive by remember { mutableStateOf(viewModel.consumeApprovedCameraSession() && hasCamPerm) }
+    var showManualCameraApprovalDialog by remember { mutableStateOf(false) }
+    var showExternalUploadApprovalDialog by remember { mutableStateOf(false) }
     var visionQuestion by remember { mutableStateOf("Mô tả chi tiết hình ảnh này và dịch văn bản (nếu có) sang tiếng Việt.") }
     val imageCapture = remember { ImageCapture.Builder().setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY).build() }
 
@@ -137,11 +141,14 @@ fun CameraVisionScreen(
                     Spacer(modifier = Modifier.height(8.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         JarvisActionButton(
-                            text = if (cameraActive) "Tắt Camera" else "Bật Camera",
+                            text = if (cameraActive) "Tắt Camera" else "Bật Camera (Cần cho phép)",
                             icon = Icons.Default.CameraAlt,
                             onClick = {
-                                if (hasCamPerm) cameraActive = !cameraActive
-                                else camPermLauncher.launch(Manifest.permission.CAMERA)
+                                if (cameraActive) {
+                                    cameraActive = false
+                                } else {
+                                    showManualCameraApprovalDialog = true
+                                }
                             },
                             modifier = Modifier.weight(1f)
                         )
@@ -256,7 +263,13 @@ fun CameraVisionScreen(
                         Spacer(modifier = Modifier.height(8.dp))
                         JarvisActionButton(
                             text = "Phân tích chuyên sâu bằng AI Provider",
-                            onClick = { viewModel.askAiAboutCurrentImage(visionQuestion) },
+                            onClick = {
+                                if (config.activeProvider.isCloud) {
+                                    showExternalUploadApprovalDialog = true
+                                } else {
+                                    viewModel.askAiAboutCurrentImage(visionQuestion)
+                                }
+                            },
                             modifier = Modifier.fillMaxWidth()
                         )
                         if (!aiAnswer.isNullOrBlank()) {
@@ -267,6 +280,41 @@ fun CameraVisionScreen(
                 }
             }
         }
+    }
+
+    if (showManualCameraApprovalDialog) {
+        AlertDialog(
+            onDismissRequest = { showManualCameraApprovalDialog = false },
+            title = { Text("Cho phép JARVIS truy cập Camera?") },
+            text = { Text("JARVIS chỉ sử dụng camera để bạn chụp và phân tích khung hình hiện tại trên thiết bị, không bao giờ quay hay gửi ảnh ngầm.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    showManualCameraApprovalDialog = false
+                    if (hasCamPerm) cameraActive = true
+                    else camPermLauncher.launch(Manifest.permission.CAMERA)
+                }) { Text("ĐỒNG Ý") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showManualCameraApprovalDialog = false }) { Text("Từ chối") }
+            }
+        )
+    }
+
+    if (showExternalUploadApprovalDialog) {
+        AlertDialog(
+            onDismissRequest = { showExternalUploadApprovalDialog = false },
+            title = { Text("Xác nhận gửi ảnh tới dịch vụ AI bên ngoài?") },
+            text = { Text("Để trả lời câu hỏi chuyên sâu, bức ảnh này sẽ được gửi một lần tới ${config.activeProvider.displayName} nhằm phân tích nội dung. Bạn có đồng ý gửi không?") },
+            confirmButton = {
+                TextButton(onClick = {
+                    showExternalUploadApprovalDialog = false
+                    viewModel.askAiAboutCurrentImage(visionQuestion)
+                }) { Text("ĐỒNG Ý GỬI") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showExternalUploadApprovalDialog = false }) { Text("Từ chối") }
+            }
+        )
     }
 }
 

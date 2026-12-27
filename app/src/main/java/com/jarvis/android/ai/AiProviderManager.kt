@@ -1,6 +1,7 @@
 package com.jarvis.android.ai
 
 import com.jarvis.android.core.model.AiProviderType
+import com.jarvis.android.core.model.JarvisLanguage
 import com.jarvis.android.core.model.PersonalizationConfig
 import com.jarvis.android.core.model.ToolCallRequest
 import com.jarvis.android.core.model.ToolSpec
@@ -33,14 +34,11 @@ data class AiStructuredResponse(
 )
 
 /**
- * Multi-provider AI Brain supporting:
- * - JARVIS Offline Local Core (zero network, instant Vietnamese & English reasoning)
+ * Upgraded v0.2.0 Bilingual AI Brain supporting Vietnamese & English reasoning across:
+ * - JARVIS Offline Local Core
  * - Google Gemini API (Text + Multimodal Vision)
- * - OpenAI API (Text + Multimodal Vision)
- * - OpenAI-Compatible APIs (Groq, DeepSeek, OpenRouter, etc.)
- * - Local HTTP LLMs (Ollama / llama.cpp / LM Studio on localhost or LAN)
- *
- * Strictly enforces Android Keystore credential retrieval and explicit Cloud Data Consent.
+ * - OpenAI API & OpenAI-Compatible APIs
+ * - Local HTTP LLMs (Ollama / llama.cpp / LM Studio)
  */
 @Singleton
 class AiProviderManager @Inject constructor(
@@ -58,11 +56,11 @@ class AiProviderManager @Inject constructor(
         runCatching {
             when (provider) {
                 AiProviderType.OFFLINE_LOCAL_RULES ->
-                    "JARVIS Offline Core hoạt động 100% trên thiết bị, độ trễ < 2ms."
+                    "JARVIS Offline Core active on-device (<2ms latency)."
 
                 AiProviderType.GEMINI -> {
                     val apiKey = keystoreVault.getApiKey(provider)
-                        ?: error("Chưa nhập API Key cho Google Gemini.")
+                        ?: error("Missing Google Gemini API Key.")
                     val base = customBaseUrl.ifBlank { provider.defaultBaseUrl }.trimEnd('/')
                     val targetModel = model.ifBlank { provider.defaultModel }
                     val url = "$base/models/$targetModel:generateContent?key=$apiKey"
@@ -70,7 +68,7 @@ class AiProviderManager @Inject constructor(
                         put("contents", buildJsonArray {
                             add(buildJsonObject {
                                 put("parts", buildJsonArray {
-                                    add(buildJsonObject { put("text", "Trả lời ngắn gọn: JARVIS kết nối thành công.") })
+                                    add(buildJsonObject { put("text", "Reply briefly: JARVIS online.") })
                                 })
                             })
                         })
@@ -80,9 +78,9 @@ class AiProviderManager @Inject constructor(
                         .post(payload.toString().toRequestBody(jsonMediaType))
                         .build()
                     httpClient.newCall(req).execute().use { resp ->
-                        if (!resp.isSuccessful) error("Gemini trả về HTTP ${resp.code}.")
+                        if (!resp.isSuccessful) error("Gemini HTTP ${resp.code}.")
                         val text = parseGeminiText(resp.body?.string().orEmpty())
-                        "Kết nối Gemini ($targetModel) thành công: ${text.take(80)}"
+                        "Gemini ($targetModel) connected: ${text.take(80)}"
                     }
                 }
 
@@ -91,7 +89,7 @@ class AiProviderManager @Inject constructor(
                 AiProviderType.LOCAL_LLM_HTTP -> {
                     val apiKey = keystoreVault.getApiKey(provider).orEmpty()
                     if (provider.requiresApiKey && apiKey.isBlank()) {
-                        error("Chưa nhập API Key cho ${provider.displayName}.")
+                        error("Missing API Key for ${provider.displayName}.")
                     }
                     val base = customBaseUrl.ifBlank { provider.defaultBaseUrl }.trimEnd('/')
                     val targetModel = model.ifBlank { provider.defaultModel }
@@ -112,9 +110,9 @@ class AiProviderManager @Inject constructor(
                         reqBuilder.header("Authorization", "Bearer $apiKey")
                     }
                     httpClient.newCall(reqBuilder.build()).execute().use { resp ->
-                        if (!resp.isSuccessful) error("Endpoint trả về HTTP ${resp.code}.")
+                        if (!resp.isSuccessful) error("Endpoint HTTP ${resp.code}.")
                         val text = parseOpenAiText(resp.body?.string().orEmpty())
-                        "Kết nối ${provider.displayName} ($targetModel) thành công: ${text.take(80)}"
+                        "${provider.displayName} ($targetModel) connected: ${text.take(80)}"
                     }
                 }
             }
@@ -126,13 +124,14 @@ class AiProviderManager @Inject constructor(
         config: PersonalizationConfig,
         registeredTools: List<ToolSpec>,
         recentConversation: List<Pair<String, String>>,
-        permittedMemories: List<String>
+        permittedMemories: List<String>,
+        responseLanguage: JarvisLanguage = JarvisLanguage.VI
     ): Result<AiStructuredResponse> = withContext(Dispatchers.IO) {
         val provider = config.activeProvider
         if (provider == AiProviderType.OFFLINE_LOCAL_RULES) {
             return@withContext Result.success(
                 AiStructuredResponse(
-                    reply = buildOfflineConversationalReply(userMessage, config.assistantName, permittedMemories),
+                    reply = buildOfflineConversationalReply(userMessage, config.assistantName, permittedMemories, responseLanguage),
                     toolCalls = emptyList(),
                     providerUsed = provider.displayName
                 )
@@ -140,13 +139,16 @@ class AiProviderManager @Inject constructor(
         }
 
         if (provider.isCloud && !config.cloudDataConsent) {
-            return@withContext Result.failure(
-                SecurityException("Chưa bật đồng ý gửi truy vấn lên AI Cloud trong Cài đặt Bảo mật / AI Provider.")
-            )
+            val msg = if (responseLanguage == JarvisLanguage.EN) {
+                "External Cloud AI transmission is disabled until you grant Cloud Data Consent in AI Provider Settings."
+            } else {
+                "Chưa bật đồng ý gửi truy vấn lên AI Cloud trong Cài đặt AI Provider."
+            }
+            return@withContext Result.failure(SecurityException(msg))
         }
 
         runCatching {
-            val systemPrompt = buildSystemPrompt(config, registeredTools, permittedMemories)
+            val systemPrompt = buildSystemPrompt(config, registeredTools, permittedMemories, responseLanguage)
             val rawOutput = when (provider) {
                 AiProviderType.GEMINI -> callGeminiChat(systemPrompt, recentConversation, userMessage, config)
                 AiProviderType.OPENAI,
@@ -154,32 +156,44 @@ class AiProviderManager @Inject constructor(
                 AiProviderType.LOCAL_LLM_HTTP -> callOpenAiCompatibleChat(systemPrompt, recentConversation, userMessage, config)
                 AiProviderType.OFFLINE_LOCAL_RULES -> ""
             }
-            parseStructuredPlan(rawOutput, registeredTools.map { it.name }.toSet(), provider.displayName)
+            parseStructuredPlan(rawOutput, registeredTools.map { it.name }.toSet(), provider.displayName, responseLanguage)
         }
     }
 
     suspend fun analyzeImageWithAi(
         base64Jpeg: String,
         userQuestion: String,
-        config: PersonalizationConfig
+        config: PersonalizationConfig,
+        responseLanguage: JarvisLanguage = JarvisLanguage.VI
     ): Result<String> = withContext(Dispatchers.IO) {
         val provider = config.activeProvider
         if (provider == AiProviderType.OFFLINE_LOCAL_RULES) {
-            return@withContext Result.failure(
-                IllegalStateException("Chế độ Offline đang bật. Tính năng OCR, Quét QR và Nhận diện vật thể ML Kit vẫn hoạt động cục bộ; để hỏi đáp sâu hoặc dịch thuật ảnh bằng LLM, hãy chọn Gemini/OpenAI/Local Vision LLM.")
-            )
+            val msg = if (responseLanguage == JarvisLanguage.EN) {
+                "Offline Core is active. On-device OCR, QR scanning, and object recognition work locally; configure Gemini, OpenAI, or a Local Vision LLM for generative visual Q&A."
+            } else {
+                "Chế độ Offline đang bật. Tính năng OCR, Quét QR và Nhận diện vật thể ML Kit vẫn hoạt động cục bộ; hãy cấu hình Gemini/OpenAI/Local Vision LLM để hỏi đáp sâu về ảnh."
+            }
+            return@withContext Result.failure(IllegalStateException(msg))
         }
         if (provider.isCloud && !config.cloudDataConsent) {
-            return@withContext Result.failure(
-                SecurityException("Cần bật xác nhận cho phép gửi ảnh lên AI Cloud trước khi phân tích ảnh trực tuyến.")
-            )
+            val msg = if (responseLanguage == JarvisLanguage.EN) {
+                "External image transmission requires explicit Cloud Data Consent."
+            } else {
+                "Cần bật xác nhận cho phép gửi ảnh ra dịch vụ AI bên ngoài trước khi phân tích trực tuyến."
+            }
+            return@withContext Result.failure(SecurityException(msg))
         }
 
         runCatching {
-            val prompt = userQuestion.ifBlank { "Mô tả chi tiết hình ảnh này bằng tiếng Việt rõ ràng, chính xác." }
+            val defaultPrompt = if (responseLanguage == JarvisLanguage.EN) {
+                "Describe this image concisely and accurately in English."
+            } else {
+                "Mô tả chi tiết và ngắn gọn hình ảnh này bằng tiếng Việt."
+            }
+            val prompt = userQuestion.ifBlank { defaultPrompt }
             when (provider) {
                 AiProviderType.GEMINI -> {
-                    val apiKey = keystoreVault.getApiKey(provider) ?: error("Thiếu Gemini API Key.")
+                    val apiKey = keystoreVault.getApiKey(provider) ?: error("Missing Gemini API Key.")
                     val base = config.customBaseUrl.ifBlank { provider.defaultBaseUrl }.trimEnd('/')
                     val model = config.selectedModel.ifBlank { provider.defaultModel }
                     val payload = buildJsonObject {
@@ -218,10 +232,7 @@ class AiProviderManager @Inject constructor(
                             add(buildJsonObject {
                                 put("role", "user")
                                 put("content", buildJsonArray {
-                                    add(buildJsonObject {
-                                        put("type", "text")
-                                        put("text", prompt)
-                                    })
+                                    add(buildJsonObject { put("type", "text"); put("text", prompt) })
                                     add(buildJsonObject {
                                         put("type", "image_url")
                                         put("image_url", buildJsonObject {
@@ -248,36 +259,44 @@ class AiProviderManager @Inject constructor(
     suspend fun summarizeContent(
         title: String,
         body: String,
-        config: PersonalizationConfig
+        config: PersonalizationConfig,
+        responseLanguage: JarvisLanguage = JarvisLanguage.VI
     ): String {
         val trimmed = body.trim()
-        if (trimmed.isBlank()) return "Không có nội dung văn bản để tóm tắt."
+        if (trimmed.isBlank()) {
+            return if (responseLanguage == JarvisLanguage.EN) "No readable text available to summarize."
+            else "Không có nội dung văn bản để tóm tắt."
+        }
 
         if (config.activeProvider != AiProviderType.OFFLINE_LOCAL_RULES &&
             (!config.activeProvider.isCloud || config.cloudDataConsent)
         ) {
+            val prompt = if (responseLanguage == JarvisLanguage.EN) {
+                "Summarize '$title' concisely in 3-4 bullet points in English:\n${trimmed.take(5500)}"
+            } else {
+                "Tóm tắt ngắn gọn '$title' trong 3-4 ý chính bằng tiếng Việt:\n${trimmed.take(5500)}"
+            }
             val aiRes = generateAssistantPlan(
-                userMessage = "Hãy tóm tắt ngắn gọn, súc tích bằng tiếng Việt (3-5 ý chính) nội dung '$title' sau đây:\n${trimmed.take(5500)}",
+                userMessage = prompt,
                 config = config,
                 registeredTools = emptyList(),
                 recentConversation = emptyList(),
-                permittedMemories = emptyList()
+                permittedMemories = emptyList(),
+                responseLanguage = responseLanguage
             )
-            if (aiRes.isSuccess) {
-                return aiRes.getOrThrow().reply
-            }
+            if (aiRes.isSuccess) return aiRes.getOrThrow().reply
         }
 
-        // Offline extractive summary fallback
         val sentences = trimmed
             .split(Regex("(?<=[.!?\\n])\\s+"))
             .map { it.trim() }
             .filter { it.length > 25 }
-            .take(5)
+            .take(4)
+        val header = if (responseLanguage == JarvisLanguage.EN) "Summary ($title):" else "Tóm tắt ($title):"
         return if (sentences.isNotEmpty()) {
-            "Tóm tắt cục bộ ($title):\n" + sentences.joinToString("\n") { "• $it" }
+            "$header\n" + sentences.joinToString("\n") { "• $it" }
         } else {
-            "Tóm tắt cục bộ ($title): ${trimmed.take(400)}"
+            "$header ${trimmed.take(360)}"
         }
     }
 
@@ -288,7 +307,7 @@ class AiProviderManager @Inject constructor(
         config: PersonalizationConfig
     ): String {
         val apiKey = keystoreVault.getApiKey(AiProviderType.GEMINI)
-            ?: error("Chưa thiết lập API Key cho Google Gemini.")
+            ?: error("Missing Google Gemini API Key.")
         val base = config.customBaseUrl.ifBlank { AiProviderType.GEMINI.defaultBaseUrl }.trimEnd('/')
         val model = config.selectedModel.ifBlank { AiProviderType.GEMINI.defaultModel }
         val url = "$base/models/$model:generateContent?key=$apiKey"
@@ -333,27 +352,18 @@ class AiProviderManager @Inject constructor(
         val provider = config.activeProvider
         val apiKey = keystoreVault.getApiKey(provider).orEmpty()
         if (provider.requiresApiKey && apiKey.isBlank()) {
-            error("Chưa thiết lập API Key cho ${provider.displayName}.")
+            error("Missing API Key for ${provider.displayName}.")
         }
         val base = config.customBaseUrl.ifBlank { provider.defaultBaseUrl }.trimEnd('/')
         val model = config.selectedModel.ifBlank { provider.defaultModel }
 
         val messages = buildJsonArray {
-            add(buildJsonObject {
-                put("role", "system")
-                put("content", systemPrompt)
-            })
+            add(buildJsonObject { put("role", "system"); put("content", systemPrompt) })
             history.takeLast(6).forEach { (role, text) ->
                 val mappedRole = if (role == "USER") "user" else "assistant"
-                add(buildJsonObject {
-                    put("role", mappedRole)
-                    put("content", text)
-                })
+                add(buildJsonObject { put("role", mappedRole); put("content", text) })
             }
-            add(buildJsonObject {
-                put("role", "user")
-                put("content", userMessage)
-            })
+            add(buildJsonObject { put("role", "user"); put("content", userMessage) })
         }
 
         val payload = buildJsonObject {
@@ -377,29 +387,33 @@ class AiProviderManager @Inject constructor(
     private fun buildSystemPrompt(
         config: PersonalizationConfig,
         tools: List<ToolSpec>,
-        memories: List<String>
+        memories: List<String>,
+        responseLanguage: JarvisLanguage
     ): String {
-        val langNote = if (config.languageCode == "en") "Respond in English." else "Luôn ưu tiên trả lời bằng tiếng Việt bình tĩnh, thông minh, trung thực như JARVIS."
+        val langRule = if (responseLanguage == JarvisLanguage.EN) {
+            "Respond concisely in calm, polite, sophisticated British English suitable for spoken output (2-3 crisp sentences unless detail is requested)."
+        } else {
+            "Trả lời ngắn gọn, điềm tĩnh, thông minh, lịch thiệp bằng tiếng Việt tối ưu cho giọng nói (2-3 câu súc tích; giữ nguyên thuật ngữ tiếng Anh chuyên ngành như Artificial Intelligence khi phù hợp)."
+        }
         val toolDocs = if (tools.isEmpty()) {
-            "Không sử dụng công cụ trong lượt này."
+            "No tools required."
         } else {
             tools.joinToString("\n") { t ->
                 val params = t.parameters.joinToString(", ") { "${it.name}:${it.type}" }
                 "- ${t.name}($params): ${t.description}"
             }
         }
-        val memSection = if (memories.isEmpty()) "" else "\nKý ức được người dùng cho phép:\n" + memories.take(10).joinToString("\n") { "- $it" }
+        val memSection = if (memories.isEmpty()) "" else "\nPermitted user memories:\n" + memories.take(10).joinToString("\n") { "- $it" }
 
         return """
-            Bạn là ${config.assistantName}, trợ lý điều hành Android cá nhân thông minh.
-            $langNote
-            Nguyên tắc tuyệt đối:
-            1. Chỉ được chọn công cụ nằm trong danh sách dưới đây. Không bịa công cụ, không giả vờ đã thực thi thao tác hệ thống nếu chưa gọi công cụ.
-            2. Nếu cần thực hiện hành động, trả về JSON hợp lệ theo mẫu:
-            {"reply":"Câu phản hồi ngắn gọn","tool_calls":[{"tool":"tên_công_cụ","args":{"tham_số":"giá_trị"},"reason":"lý do"}]}
-            3. Nếu chỉ trò chuyện thông thường không cần công cụ, trả về:
-            {"reply":"Câu trả lời của bạn","tool_calls":[]}
-            Danh sách công cụ đã đăng ký:
+            You are ${config.assistantName}, a sophisticated bilingual AI assistant & Android device controller.
+            $langRule
+            Strict rules:
+            1. Only invoke tools from the registered list below. Never invent tools or claim an OS action succeeded without calling its tool.
+            2. Return valid JSON:
+            {"reply":"Concise spoken response","tool_calls":[{"tool":"tool_name","args":{"param":"value"},"reason":"purpose"}]}
+            3. For pure conversation, return {"reply":"Your spoken answer","tool_calls":[]}.
+            Registered tools:
             $toolDocs$memSection
         """.trimIndent()
     }
@@ -407,7 +421,8 @@ class AiProviderManager @Inject constructor(
     private fun parseStructuredPlan(
         rawText: String,
         allowedToolNames: Set<String>,
-        providerLabel: String
+        providerLabel: String,
+        lang: JarvisLanguage
     ): AiStructuredResponse {
         val trimmed = rawText.trim()
         val jsonStart = trimmed.indexOf('{')
@@ -430,8 +445,9 @@ class AiProviderManager @Inject constructor(
                     ToolCallRequest(toolName = toolName, arguments = argsMap, reason = reason)
                 }
                 if (reply.isNotBlank() || validatedCalls.isNotEmpty()) {
+                    val defaultReply = if (lang == JarvisLanguage.EN) "Certainly. Executing your request." else "Rõ. Đang thực thi yêu cầu."
                     return AiStructuredResponse(
-                        reply = reply.ifBlank { "Đang tiến hành thực thi yêu cầu." },
+                        reply = reply.ifBlank { defaultReply },
                         toolCalls = validatedCalls,
                         providerUsed = providerLabel
                     )
@@ -450,36 +466,63 @@ class AiProviderManager @Inject constructor(
         return root["candidates"]?.jsonArray?.firstOrNull()
             ?.jsonObject?.get("content")?.jsonObject?.get("parts")?.jsonArray?.firstOrNull()
             ?.jsonObject?.get("text")?.jsonPrimitive?.content
-            ?: error("Phản hồi Gemini trống.")
+            ?: error("Empty Gemini response.")
     }
 
     private fun parseOpenAiText(body: String): String {
         val root = json.parseToJsonElement(body).jsonObject
         return root["choices"]?.jsonArray?.firstOrNull()
             ?.jsonObject?.get("message")?.jsonObject?.get("content")?.jsonPrimitive?.content
-            ?: error("Phản hồi OpenAI/Compatible trống.")
+            ?: error("Empty OpenAI/Compatible response.")
     }
 
     private fun buildOfflineConversationalReply(
         query: String,
         assistantName: String,
-        memories: List<String>
+        memories: List<String>,
+        lang: JarvisLanguage
     ): String {
         val lower = query.lowercase()
-        return when {
-            lower.contains("xin chào") || lower.contains("hello") || lower.contains("chào") ->
-                "Xin chào. Tôi là $assistantName đang chạy ở chế độ Offline trên thiết bị. Tôi có thể mở ứng dụng, bật đèn pin, chỉnh âm lượng, đặt báo thức, kiểm tra pin/RAM/nhiệt độ, đọc tài liệu PDF, quét OCR/QR hoặc kích hoạt chế độ chơi game ngay lập tức."
+        val isAiTopic = lower.contains("artificial intelligence") ||
+            Regex("\\bai\\b").containsMatchIn(lower) ||
+            lower.contains("trí tuệ nhân tạo")
 
-            lower.contains("bạn là ai") || lower.contains("who are you") ->
-                "Tôi là $assistantName (phiên bản Android 0.1) — hệ thống trợ lý AI cá nhân và điều hành thiết bị Android với giao diện HUD Hologram 2D/3D."
+        if (lang == JarvisLanguage.EN) {
+            return when {
+                lower.contains("hello") || lower.contains("good morning") || lower.contains("good evening") || lower.startsWith("hi") ->
+                    "At your service. $assistantName systems are online and ready for voice commands."
 
-            lower.contains("nhớ gì") || lower.contains("ghi nhớ") -> {
-                if (memories.isEmpty()) "Hiện bộ nhớ dài hạn chưa lưu mục nào. Bạn có thể nói: 'Hãy nhớ rằng tôi thích chơi Delta Force'."
-                else "Các thông tin tôi đang ghi nhớ theo sự cho phép của bạn:\n" + memories.take(5).joinToString("\n") { "• $it" }
+                lower.contains("who are you") || lower.contains("what are you") ->
+                    "I am $assistantName, your bilingual personal AI assistant and holographic Android control interface."
+
+                isAiTopic ->
+                    "Artificial Intelligence enables computing systems to perceive language, reason over data, plan tasks, and assist with complex decisions—much like how I coordinate your device systems."
+
+                lower.contains("what do you remember") || lower.contains("my memories") ->
+                    if (memories.isEmpty()) "I currently have no long-term memories stored. Simply ask me to remember something whenever you wish."
+                    else "Here is what you have authorized me to remember: " + memories.take(4).joinToString("; ")
+
+                else ->
+                    "I am currently running on the on-device Offline Core, ready to execute voice commands, switch between 2D and 3D holographic modes, monitor battery and thermals, or control your phone. Connect Gemini, OpenAI, or a Local LLM in Settings for open-ended reasoning."
             }
+        } else {
+            return when {
+                lower.contains("xin chào") || lower.contains("chào") ->
+                    "Xin chào. Hệ thống $assistantName đang trực tuyến và sẵn sàng nhận lệnh giọng nói."
 
-            else ->
-                "Tôi đang ở chế độ $assistantName Offline Core nên xử lý cục bộ các lệnh điều khiển điện thoại, giọng nói, camera OCR/QR, quản lý tệp và tự động hóa. Để trò chuyện suy luận mở rộng, bạn có thể cấu hình Google Gemini, OpenAI hoặc Local LLM trong mục Cài đặt AI Provider."
+                lower.contains("bạn là ai") ->
+                    "Tôi là $assistantName — trợ lý AI song ngữ Việt-Anh với lõi giao diện hologram 2D và 3D điều khiển hoàn toàn bằng giọng nói."
+
+                isAiTopic ->
+                    "Artificial Intelligence là công nghệ giúp hệ thống máy tính nhận biết ngôn ngữ, suy luận từ dữ liệu, lập kế hoạch và hỗ trợ ra quyết định tự động theo ngữ cảnh."
+
+                lower.contains("nhớ gì") || lower.contains("ghi nhớ") ->
+                    if (memories.isEmpty()) "Hiện bộ nhớ dài hạn chưa lưu mục nào. Bạn có thể nói: 'Hãy nhớ rằng tôi thích giao diện 3D'."
+                    else "Các thông tin bạn đã cho phép tôi ghi nhớ: " + memories.take(4).joinToString("; ")
+
+                else ->
+                    "Tôi đang vận hành bằng lõi Offline trên thiết bị, sẵn sàng thực thi khẩu lệnh song ngữ, chuyển đổi giao diện 2D và 3D, kiểm tra pin/nhiệt độ hoặc mở ứng dụng. Bạn có thể kết nối Gemini, OpenAI hoặc Local LLM để mở rộng suy luận chuyên sâu."
+            }
         }
     }
 }

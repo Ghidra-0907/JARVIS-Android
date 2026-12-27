@@ -48,6 +48,7 @@ fun JarvisHud3D(
     quality: GraphicsQuality,
     batteryTempCelsius: Float = 32f,
     autoThermalThrottle: Boolean = true,
+    onCoreTap: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -62,6 +63,7 @@ fun JarvisHud3D(
     }
 
     val glView = remember(context) { JarvisGlSurfaceView(context) }
+    glView.onCoreTap = onCoreTap
 
     LaunchedEffect(state, voiceAmplitude, effectiveQuality, stateColor) {
         glView.hudRenderer.updateState(
@@ -96,13 +98,19 @@ fun JarvisHud3D(
 private class JarvisGlSurfaceView(context: Context) : GLSurfaceView(context) {
 
     val hudRenderer = JarvisHud3DRenderer()
+    var onCoreTap: (() -> Unit)? = null
+    private var downX = 0f
+    private var downY = 0f
     private var prevX = 0f
     private var prevY = 0f
+    private var downTimeMs = 0L
+    private var movedBeyondSlop = false
 
     private val scaleDetector = ScaleGestureDetector(
         context,
         object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
             override fun onScale(detector: ScaleGestureDetector): Boolean {
+                movedBeyondSlop = true
                 hudRenderer.adjustZoom(detector.scaleFactor)
                 return true
             }
@@ -123,18 +131,37 @@ private class JarvisGlSurfaceView(context: Context) : GLSurfaceView(context) {
         if (!scaleDetector.isInProgress) {
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
+                    downX = event.x
+                    downY = event.y
                     prevX = event.x
                     prevY = event.y
+                    downTimeMs = SystemClock.uptimeMillis()
+                    movedBeyondSlop = false
                 }
                 MotionEvent.ACTION_MOVE -> {
                     val dx = event.x - prevX
                     val dy = event.y - prevY
+                    if (kotlin.math.hypot((event.x - downX).toDouble(), (event.y - downY).toDouble()) > 22.0) {
+                        movedBeyondSlop = true
+                    }
                     hudRenderer.addOrbitDelta(dx * 0.35f, dy * 0.35f)
                     prevX = event.x
                     prevY = event.y
                 }
+                MotionEvent.ACTION_UP -> {
+                    val elapsed = SystemClock.uptimeMillis() - downTimeMs
+                    if (!movedBeyondSlop && elapsed < 350L) {
+                        performClick()
+                        onCoreTap?.invoke()
+                    }
+                }
             }
         }
+        return true
+    }
+
+    override fun performClick(): Boolean {
+        super.performClick()
         return true
     }
 }
@@ -223,13 +250,21 @@ private class JarvisHud3DRenderer : GLSurfaceView.Renderer {
 
         val timeSec = (SystemClock.elapsedRealtime() - startRealtimeMs) / 1000f
         val speed = when (currentState) {
-            JarvisState.IDLE -> 1.0f
+            JarvisState.IDLE -> 0.65f
             JarvisState.LISTENING -> 1.7f
-            JarvisState.THINKING -> 2.7f
-            JarvisState.EXECUTING -> 2.3f
+            JarvisState.THINKING -> 2.6f
+            JarvisState.EXECUTING -> 2.2f
             JarvisState.SPEAKING -> 1.85f
+            JarvisState.CONFIRMATION -> 1.15f
             JarvisState.ERROR -> 0.8f
             JarvisState.OFFLINE -> 0.35f
+        }
+
+        // Snapdragon 8 Elite battery optimization: gentle frame pacing when completely idle & stationary
+        if (currentState == JarvisState.IDLE && kotlin.math.abs(yawVelocity) < 0.01f) {
+            try {
+                Thread.sleep(10L)
+            } catch (_: InterruptedException) {}
         }
 
         if (kotlin.math.abs(yawVelocity) > 0.01f) {
@@ -256,12 +291,11 @@ private class JarvisHud3DRenderer : GLSurfaceView.Renderer {
         GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE)
         GLES30.glDepthMask(false)
 
-        val pulseAmp = if (currentState == JarvisState.LISTENING || currentState == JarvisState.SPEAKING) {
-            0.08f + voiceAmp * 0.26f
-        } else if (currentState == JarvisState.THINKING) {
-            0.12f
-        } else {
-            0.04f
+        val pulseAmp = when (currentState) {
+            JarvisState.LISTENING, JarvisState.SPEAKING -> 0.08f + voiceAmp * 0.26f
+            JarvisState.THINKING -> 0.12f
+            JarvisState.CONFIRMATION -> 0.09f
+            else -> 0.035f
         }
 
         // 1. Draw Central 3D Energy Core Sphere

@@ -37,11 +37,12 @@ val LocalJarvisPalette = staticCompositionLocalOf {
 fun JarvisState.accentColor(basePrimary: Color): Color = when (this) {
     JarvisState.IDLE -> basePrimary
     JarvisState.LISTENING -> Color(0xFF00FFC8)
-    JarvisState.THINKING -> Color(0xFF7C4DFF)
+    JarvisState.THINKING -> Color(0xFF448AFF)
     JarvisState.EXECUTING -> Color(0xFF00E676)
     JarvisState.SPEAKING -> Color(0xFF40C4FF)
+    JarvisState.CONFIRMATION -> Color(0xFF80D8FF)
     JarvisState.ERROR -> Color(0xFFFF3D57)
-    JarvisState.OFFLINE -> Color(0xFFFFAB00)
+    JarvisState.OFFLINE -> Color(0xFF546E7A)
 }
 
 private val JarvisTypography = Typography(

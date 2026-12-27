@@ -15,6 +15,64 @@ class IntentAndAutomationTest {
     private val analyzer = IntentAnalyzer()
 
     @Test
+    fun `recognizes all mandatory Vietnamese and English voice 2D 3D switching commands`() {
+        val to2DCommands = listOf(
+            "JARVIS, chuyển sang chế độ 2D.",
+            "JARVIS, bật giao diện 2D.",
+            "JARVIS, quay lại giao diện phẳng.",
+            "JARVIS, switch to 2D mode.",
+            "JARVIS, return to 2D interface."
+        )
+        for (cmd in to2DCommands) {
+            val res = analyzer.analyze(cmd)
+            assertEquals("Failed on '$cmd'", "switch_hud_mode", res.suggestedTools.firstOrNull()?.toolName)
+            assertEquals("Failed mode on '$cmd'", "2D", res.suggestedTools.first().arguments["mode"])
+        }
+
+        val to3DCommands = listOf(
+            "JARVIS, chuyển sang chế độ 3D.",
+            "JARVIS, bật giao diện holographic.",
+            "JARVIS, switch to 3D mode.",
+            "JARVIS, enable holographic interface."
+        )
+        for (cmd in to3DCommands) {
+            val res = analyzer.analyze(cmd)
+            assertEquals("Failed on '$cmd'", "switch_hud_mode", res.suggestedTools.firstOrNull()?.toolName)
+            assertEquals("Failed mode on '$cmd'", "3D", res.suggestedTools.first().arguments["mode"])
+        }
+    }
+
+    @Test
+    fun `recognizes code-switched commands search follow-up and voice cancellation`() {
+        val mixedBattery = analyzer.analyze("Kiểm tra battery temperature")
+        assertEquals("get_system_status", mixedBattery.suggestedTools.first().toolName)
+
+        val mixedTemp = analyzer.analyze("Can you check nhiệt độ điện thoại của tôi?")
+        assertEquals("get_system_status", mixedTemp.suggestedTools.first().toolName)
+
+        val mixedWifi = analyzer.analyze("Open Settings rồi vào phần Wi-Fi")
+        assertEquals("open_system_settings", mixedWifi.suggestedTools.first().toolName)
+        assertEquals("wifi", mixedWifi.suggestedTools.first().arguments["section"])
+
+        val enBattery = analyzer.analyze("JARVIS, how much battery do I have left?")
+        assertEquals("get_system_status", enBattery.suggestedTools.first().toolName)
+
+        val enSearch = analyzer.analyze("JARVIS, search the Internet for the latest AI news")
+        assertEquals("search_web", enSearch.suggestedTools.first().toolName)
+
+        val openFirst = analyzer.analyze(
+            rawQuery = "Open the first result",
+            lastIntent = IntentCategory.SEARCH,
+            hasPreviousSearchResults = true
+        )
+        assertEquals("open_search_result", openFirst.suggestedTools.first().toolName)
+        assertEquals("1", openFirst.suggestedTools.first().arguments["index"])
+
+        assertTrue(analyzer.analyze("JARVIS, stop everything").isStopCommand)
+        assertTrue(analyzer.analyze("Dừng lại").isStopCommand)
+    }
+
+    @Test
     fun `recognizes open app and youtube conversational follow-up`() {
         val first = analyzer.analyze("JARVIS, mở YouTube")
         assertEquals(IntentCategory.OPEN_APP, first.category)
